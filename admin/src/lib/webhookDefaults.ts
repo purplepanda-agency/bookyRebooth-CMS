@@ -35,6 +35,8 @@ export const DEFAULT_WEBHOOK_PAYLOAD: Record<string, unknown> = {
     address: "{{customer.address}}",
     currentVehicle: "{{customer.currentVehicle}}",
     extraInfo: "{{customer.extraInfo}}",
+    purchaseType: "{{customer.purchaseType}}",
+    companyName: "{{customer.companyName}}",
   },
 };
 
@@ -48,6 +50,8 @@ export const DEFAULT_OPMERKINGEN_TEMPLATE = [
   "E-mail: {{customer.email}}",
   "Adres: {{customer.address}}",
   "Huidig voertuig: {{customer.currentVehicle}}",
+  "Aankoopintentie: {{customer.purchaseType}}",
+  "Bedrijf: {{customer.companyName}}",
   "Extra info: {{customer.extraInfo}}",
   "",
   "<strong>Afspraak</strong>",
@@ -238,6 +242,14 @@ export function buildWebhookVariableGroups(
           label: "customer.currentVehicle",
         },
         { key: "customer.extraInfo", label: "customer.extraInfo" },
+        {
+          key: "customer.purchaseType",
+          label: "customer.purchaseType",
+        },
+        {
+          key: "customer.companyName",
+          label: "customer.companyName",
+        },
       ],
     },
     {

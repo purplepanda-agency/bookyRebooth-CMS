@@ -46,6 +46,8 @@ export type CreateBookingInput = {
     address?: string;
     currentVehicle?: string;
     extraInfo?: string;
+    purchaseType: "particulier" | "zakelijk";
+    companyName?: string;
   };
   productName?: string | null;
   flowSlug?: string | null;
@@ -372,6 +374,16 @@ export async function createBooking(
       `<p>Huidig voertuig: ${escapeHtml(input.customer.currentVehicle.trim())}</p>`,
     );
   }
+  const purchaseLabel =
+    input.customer.purchaseType === "zakelijk" ? "Zakelijk" : "Particulier";
+  const companyName = input.customer.companyName?.trim() || "";
+  details.push(
+    `<p>Aankoopintentie: ${escapeHtml(purchaseLabel)}${
+      input.customer.purchaseType === "zakelijk" && companyName
+        ? `<br/>Bedrijf: ${escapeHtml(companyName)}`
+        : ""
+    }</p>`,
+  );
   if (input.customer.extraInfo?.trim()) {
     details.push(
       `<p>Extra info: ${escapeHtml(input.customer.extraInfo.trim())}</p>`,
@@ -495,6 +507,8 @@ export async function createBooking(
             address: input.customer.address?.trim() || "",
             productName: input.productName,
             currentVehicle: input.customer.currentVehicle,
+            purchaseType: input.customer.purchaseType,
+            companyName: input.customer.companyName,
             remarks: input.customer.extraInfo,
           }),
         });
@@ -586,6 +600,11 @@ export async function createBooking(
           address: input.customer.address?.trim() || "",
           currentVehicle: input.customer.currentVehicle?.trim() || "",
           extraInfo: input.customer.extraInfo?.trim() || "",
+          purchaseType: input.customer.purchaseType,
+          companyName:
+            input.customer.purchaseType === "zakelijk"
+              ? input.customer.companyName?.trim() || ""
+              : "",
         },
         ...resultStepContext,
       });

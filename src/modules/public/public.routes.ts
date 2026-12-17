@@ -8,9 +8,13 @@ import {
   isRecaptchaConfigured,
   verifyRecaptchaToken,
 } from "../../lib/recaptcha.js";
-import { getAvailabilitySlots } from "../availability/availability.service.js";
+import {
+  findNextAvailableForSeller,
+  getAvailabilitySlots,
+} from "../availability/availability.service.js";
 import { createBooking } from "../bookings/bookings.service.js";
 import {
+  publicAvailabilityNextSchema,
   publicAvailabilitySlotsSchema,
   publicCreateBookingSchema,
   publicTrackEventSchema,
@@ -246,7 +250,7 @@ async function resolveStepOptions(
 }
 
 const HOST_SCOPED_PATH =
-  /^\/(?:bootstrap|flows\/[^/]+|availability\/slots|analytics\/events|bookings)$/;
+  /^\/(?:bootstrap|flows\/[^/]+|availability\/slots|availability\/next|analytics\/events|bookings)$/;
 
 /**
  * Live booking tool calls /api/public/... without a slug.
@@ -599,6 +603,7 @@ publicRouter.post("/:entitySlug/availability/slots", async (req, res, next) => {
       category: body.category,
       date: body.date,
       dayStartHour: body.dayStartHour,
+      sellerId: body.sellerId,
     });
 
     if (!result.ok) {
@@ -625,6 +630,46 @@ publicRouter.post("/:entitySlug/availability/slots", async (req, res, next) => {
         slots: seller.slots,
         availableSlots: seller.availableSlots,
       })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Eerstvolgende beschikbare dag voor één verkoper.
+ *
+ * POST /api/public/:entitySlug/availability/next
+ */
+publicRouter.post("/:entitySlug/availability/next", async (req, res, next) => {
+  try {
+    const entitySlug = String(req.params.entitySlug).trim().toLowerCase();
+    const body = publicAvailabilityNextSchema.parse(req.body);
+    const scope = await resolvePublicEntity(entitySlug, hostFromRequest(req));
+
+    if ("error" in scope) {
+      res.status(scope.status).json({ error: scope.error });
+      return;
+    }
+
+    const result = await findNextAvailableForSeller({
+      entityId: scope.entity.id,
+      sellerId: body.sellerId,
+      location: body.location,
+      category: body.category,
+      fromDate: body.fromDate,
+      maxDays: body.maxDays,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    res.json({
+      sellerId: body.sellerId,
+      date: result.date,
+      slot: result.slot,
     });
   } catch (error) {
     next(error);

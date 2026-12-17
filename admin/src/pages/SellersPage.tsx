@@ -3,6 +3,7 @@ import Select from "react-select";
 import { api, uploadMedia } from "../api/client";
 import type {
   Category,
+  Flow,
   Location,
   Seller,
   SellerSchedule,
@@ -17,7 +18,7 @@ import {
   type ExceptionRepeatUnit,
 } from "../../../src/lib/scheduleExceptions";
 import { useAccessibleEntities } from "../auth/entityAccess";
-import { IconPencil, IconTrash } from "../components/RowActionIcons";
+import { IconLink, IconPencil, IconTrash } from "../components/RowActionIcons";
 import { useSaveNotice } from "../components/SaveNotice";
 
 type DraftSchedule = {
@@ -271,6 +272,9 @@ export function SellersPage() {
   const [sellers, setSellers] = useState<Seller[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [bookingBaseUrl, setBookingBaseUrl] = useState<string | null>(null);
+  const [defaultFlowSlug, setDefaultFlowSlug] = useState<string | null>(null);
+  const [copiedSellerId, setCopiedSellerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -468,6 +472,36 @@ export function SellersPage() {
     return sortDirection === "asc" ? " ↑" : " ↓";
   }
 
+  function sellerBookingLink(sellerId: string) {
+    if (!bookingBaseUrl || !defaultFlowSlug) return null;
+    const url = new URL(`/flow/${defaultFlowSlug}`, bookingBaseUrl);
+    url.searchParams.set("sellerId", sellerId);
+    return url.toString();
+  }
+
+  async function copySellerBookingLink(sellerId: string) {
+    const link = sellerBookingLink(sellerId);
+    if (!link) {
+      setError(
+        !bookingBaseUrl
+          ? "Stel eerst een domein in bij Domeininstellingen."
+          : "Maak eerst een actieve flow aan om een boekingslink te kunnen kopiëren.",
+      );
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedSellerId(sellerId);
+      window.setTimeout(() => {
+        setCopiedSellerId((current) =>
+          current === sellerId ? null : current,
+        );
+      }, 1800);
+    } catch {
+      setError("Kopiëren naar klembord mislukt");
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -479,16 +513,32 @@ export function SellersPage() {
           ? `?entityId=${encodeURIComponent(selectedEntityId)}`
           : "";
 
-        const [sellersData, locationsData, categoriesData] = await Promise.all([
-          api<{ sellers: Seller[] }>(`/sellers${entityQuery}`),
-          api<{ locations: Location[] }>(`/locations${entityQuery}`),
-          api<{ categories: Category[] }>(`/categories${entityQuery}`),
-        ]);
+        const [sellersData, locationsData, categoriesData, domainData, flowsData] =
+          await Promise.all([
+            api<{ sellers: Seller[] }>(`/sellers${entityQuery}`),
+            api<{ locations: Location[] }>(`/locations${entityQuery}`),
+            api<{ categories: Category[] }>(`/categories${entityQuery}`),
+            selectedEntityId
+              ? api<{
+                  entity: { domain: string | null };
+                }>(`/settings/domain${entityQuery}`)
+              : Promise.resolve({ entity: { domain: null } }),
+            selectedEntityId
+              ? api<{ flows: Flow[] }>(`/flows${entityQuery}`)
+              : Promise.resolve({ flows: [] as Flow[] }),
+          ]);
 
         if (!cancelled) {
           setSellers(sellersData.sellers);
           setLocations(locationsData.locations);
           setCategories(categoriesData.categories);
+          const domain = domainData.entity.domain?.trim() || "";
+          setBookingBaseUrl(domain ? `https://${domain}` : null);
+          const firstFlow =
+            flowsData.flows.find((flow) => flow.active) ??
+            flowsData.flows[0] ??
+            null;
+          setDefaultFlowSlug(firstFlow?.slug ?? null);
           hasLoadedRef.current = true;
         }
       } catch (err) {
@@ -1420,6 +1470,22 @@ export function SellersPage() {
                           <div className="row-actions">
                             <button
                               type="button"
+                              className="icon-btn"
+                              aria-label="Boekingslink kopiëren"
+                              title={
+                                copiedSellerId === seller.id
+                                  ? "Gekopieerd"
+                                  : sellerBookingLink(seller.id) ||
+                                    "Boekingslink kopiëren"
+                              }
+                              onClick={() =>
+                                void copySellerBookingLink(seller.id)
+                              }
+                            >
+                              <IconLink />
+                            </button>
+                            <button
+                              type="button"
                               className={`icon-btn${showForm && editingId === seller.id ? " is-active" : ""}`}
                               aria-label="Bewerken"
                               title="Bewerken"
@@ -1452,6 +1518,18 @@ export function SellersPage() {
                               }}
                             >
                               {renderSellerFormFields("edit")}
+                              {sellerBookingLink(seller.id) ? (
+                                <label className="stack" style={{ gap: "0.35rem" }}>
+                                  <span className="muted">
+                                    Directe boekingslink (enkel deze verkoper)
+                                  </span>
+                                  <input
+                                    readOnly
+                                    value={sellerBookingLink(seller.id) ?? ""}
+                                    onFocus={(event) => event.currentTarget.select()}
+                                  />
+                                </label>
+                              ) : null}
                             </form>
                           </td>
                         </tr>

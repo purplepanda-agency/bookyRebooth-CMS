@@ -70,6 +70,30 @@ export type AvailabilitySlotsInput = {
   category?: string | null;
   date: string;
   dayStartHour?: number;
+  /** Optioneel: enkel deze verkoper in de response. */
+  sellerId?: string | null;
+};
+
+export type AvailabilitySellerResult = {
+  sellerId: string;
+  name: string;
+  email: string;
+  imageUrl: string;
+  /** Null als de verkoper die dag niet werkt (of OFF / geen rooster). */
+  workSchedule: {
+    weekday: Weekday;
+    startTime: string;
+    endTime: string;
+  } | null;
+  calendarReachable: boolean;
+  calendarDetail?: string;
+  slots: Array<{
+    start: string;
+    end: string;
+    label: string;
+    available: boolean;
+  }>;
+  availableSlots: string[];
 };
 
 export type AvailabilitySlotsResult = {
@@ -84,26 +108,7 @@ export type AvailabilitySlotsResult = {
     imageUrl: string | null;
   } | null;
   category: { id: string; name: string; slug: string } | null;
-  sellers: Array<{
-    sellerId: string;
-    name: string;
-    email: string;
-    imageUrl: string;
-    workSchedule: {
-      weekday: Weekday;
-      startTime: string;
-      endTime: string;
-    };
-    calendarReachable: boolean;
-    calendarDetail?: string;
-    slots: Array<{
-      start: string;
-      end: string;
-      label: string;
-      available: boolean;
-    }>;
-    availableSlots: string[];
-  }>;
+  sellers: AvailabilitySellerResult[];
 };
 
 function normalizeOptionalSlug(value: string | null | undefined) {
@@ -184,32 +189,16 @@ export async function getAvailabilitySlots(
   }
 
   const weekday = JS_DAY_TO_WEEKDAY[new Date(`${input.date}T12:00:00`).getDay()];
+  const sellerIdFilter = input.sellerId?.trim() || null;
 
+  // Alle actieve verkopers (eventueel gefilterd op categorie / één id),
+  // ook als ze die dag niet werken — die krijgen lege slots.
   const sellers = await prisma.seller.findMany({
     where: {
       active: true,
       entityId: input.entityId,
+      ...(sellerIdFilter ? { id: sellerIdFilter } : {}),
       ...(category ? { categories: { some: { id: category.id } } } : {}),
-      OR: [
-        {
-          schedules: {
-            some: {
-              weekday,
-              ...(location ? { locationId: location.id } : {}),
-            },
-          },
-        },
-        {
-          exceptions: {
-            some: {
-              kind: "WORKING",
-              startDate: { lte: input.date },
-              endDate: { gte: input.date },
-              ...(location ? { locationId: location.id } : {}),
-            },
-          },
-        },
-      ],
     },
     orderBy: { name: "asc" },
     select: {
@@ -249,87 +238,111 @@ export async function getAvailabilitySlots(
     },
   });
 
-  const sellersWithSlots = sellers
-    .map((seller) => {
-      const coversDate = (item: {
-        startDate: string;
-        endDate: string;
-        repeatEvery: number;
-        repeatUnit: ExceptionRepeatUnit;
-        excludedDates: unknown;
-      }) =>
-        includedExceptionDates({
-          startDate: item.startDate,
-          endDate: item.endDate,
-          repeatEvery: item.repeatEvery,
-          repeatUnit: item.repeatUnit,
-          excludedDates: readExcludedDates(item.excludedDates),
-        }).includes(input.date);
+  type SellerCandidate = {
+    sellerId: string;
+    name: string;
+    email: string;
+    imageUrl: string;
+    workSchedule: {
+      weekday: Weekday;
+      startTime: string;
+      endTime: string;
+    } | null;
+    candidateSlots: HourlySlot[];
+  };
 
-      if (
-        seller.exceptions.some((item) => item.kind === "OFF" && coversDate(item))
-      ) {
-        return null;
-      }
+  const sellersWithSlots: SellerCandidate[] = sellers.map((seller) => {
+    const coversDate = (item: {
+      startDate: string;
+      endDate: string;
+      repeatEvery: number;
+      repeatUnit: ExceptionRepeatUnit;
+      excludedDates: unknown;
+    }) =>
+      includedExceptionDates({
+        startDate: item.startDate,
+        endDate: item.endDate,
+        repeatEvery: item.repeatEvery,
+        repeatUnit: item.repeatUnit,
+        excludedDates: readExcludedDates(item.excludedDates),
+      }).includes(input.date);
 
-      const working = seller.exceptions.find(
-        (item) =>
-          item.kind === "WORKING" &&
-          Boolean(item.startTime) &&
-          Boolean(item.endTime) &&
-          Boolean(item.locationId) &&
-          (!location || item.locationId === location.id) &&
-          coversDate(item),
-      );
+    const unavailable = (): SellerCandidate => ({
+      sellerId: seller.id,
+      name: seller.name,
+      email: seller.email,
+      imageUrl: seller.imageUrl,
+      workSchedule: null,
+      candidateSlots: [],
+    });
 
-      const schedules = seller.schedules;
-      const preferred = working
-        ? {
-            startTime: working.startTime!,
-            endTime: working.endTime!,
-          }
-        : ((seller.primaryLocationId
-            ? schedules.find(
-                (item) => item.locationId === seller.primaryLocationId,
-              )
-            : null) ?? schedules[0]);
+    if (
+      seller.exceptions.some((item) => item.kind === "OFF" && coversDate(item))
+    ) {
+      return unavailable();
+    }
 
-      if (!preferred) return null;
+    const working = seller.exceptions.find(
+      (item) =>
+        item.kind === "WORKING" &&
+        Boolean(item.startTime) &&
+        Boolean(item.endTime) &&
+        Boolean(item.locationId) &&
+        (!location || item.locationId === location.id) &&
+        coversDate(item),
+    );
 
-      const candidateSlots = buildHourlySlots(
-        preferred.startTime,
-        preferred.endTime,
-        dayStartHour,
-      );
-      return {
-        sellerId: seller.id,
-        name: seller.name,
-        email: seller.email,
-        imageUrl: seller.imageUrl,
-        workSchedule: {
-          weekday,
-          startTime: preferred.startTime,
-          endTime: preferred.endTime,
-        },
-        candidateSlots,
-      };
-    })
-    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const schedules = seller.schedules;
+    const preferred = working
+      ? {
+          startTime: working.startTime!,
+          endTime: working.endTime!,
+        }
+      : ((seller.primaryLocationId
+          ? schedules.find(
+              (item) => item.locationId === seller.primaryLocationId,
+            )
+          : null) ?? schedules[0]);
+
+    if (!preferred) return unavailable();
+
+    const candidateSlots = buildHourlySlots(
+      preferred.startTime,
+      preferred.endTime,
+      dayStartHour,
+    );
+    return {
+      sellerId: seller.id,
+      name: seller.name,
+      email: seller.email,
+      imageUrl: seller.imageUrl,
+      workSchedule: {
+        weekday,
+        startTime: preferred.startTime,
+        endTime: preferred.endTime,
+      },
+      candidateSlots,
+    };
+  });
+
+  const workingSellers = sellersWithSlots.filter(
+    (seller) => seller.candidateSlots.length > 0,
+  );
 
   const allCandidateSlots = [
     ...new Map(
-      sellersWithSlots
+      workingSellers
         .flatMap((seller) => seller.candidateSlots)
         .map((slot) => [`${slot.start}-${slot.end}`, slot]),
     ).values(),
   ].sort((a, b) => a.start.localeCompare(b.start));
 
   const calendar =
-    sellersWithSlots.length === 0 || allCandidateSlots.length === 0
+    workingSellers.length === 0 || allCandidateSlots.length === 0
       ? []
       : await checkHourlyAvailability(
           calendarConfig.config,
-          sellersWithSlots.map((seller) => seller.email),
+          workingSellers.map((seller) => seller.email),
           input.date,
           allCandidateSlots,
         );
@@ -338,7 +351,20 @@ export async function getAvailabilitySlots(
     calendar.map((item) => [item.email.toLowerCase(), item]),
   );
 
-  const results = sellersWithSlots.map((seller) => {
+  const results: AvailabilitySellerResult[] = sellersWithSlots.map((seller) => {
+    if (seller.candidateSlots.length === 0) {
+      return {
+        sellerId: seller.sellerId,
+        name: seller.name,
+        email: seller.email,
+        imageUrl: seller.imageUrl,
+        workSchedule: null,
+        calendarReachable: false,
+        slots: [],
+        availableSlots: [],
+      };
+    }
+
     const match = byEmail.get(seller.email.toLowerCase());
     const slotLookup = new Map(
       (match?.slots ?? []).map((slot) => [
@@ -387,5 +413,83 @@ export async function getAvailabilitySlots(
       category,
       sellers: results,
     },
+  };
+}
+
+function addDaysYmd(dateYmd: string, days: number) {
+  const [year, month, day] = dateYmd.split("-").map(Number);
+  const next = new Date(year, month - 1, day);
+  next.setDate(next.getDate() + days);
+  const y = next.getFullYear();
+  const m = String(next.getMonth() + 1).padStart(2, "0");
+  const d = String(next.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Zoekt vanaf `fromDate` (inclusief) de eerstvolgende dag waarop de verkoper
+ * minstens één vrij tijdslot heeft.
+ */
+export async function findNextAvailableForSeller(input: {
+  entityId: string;
+  sellerId: string;
+  location?: string | null;
+  category?: string | null;
+  fromDate: string;
+  maxDays?: number;
+}): Promise<
+  | {
+      ok: true;
+      date: string;
+      slot: { start: string; end: string; label: string } | null;
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const maxDays = Math.min(Math.max(input.maxDays ?? 60, 1), 120);
+
+  for (let offset = 0; offset < maxDays; offset += 1) {
+    const date =
+      offset === 0 ? input.fromDate : addDaysYmd(input.fromDate, offset);
+
+    const result = await getAvailabilitySlots({
+      entityId: input.entityId,
+      location: input.location,
+      category: input.category,
+      date,
+      dayStartHour: 0,
+      sellerId: input.sellerId,
+    });
+
+    if (!result.ok) return result;
+
+    if (offset === 0 && result.data.sellers.length === 0) {
+      return {
+        ok: false,
+        status: 404,
+        error: "Verkoper niet gevonden",
+      };
+    }
+
+    const seller = result.data.sellers.find(
+      (item) => item.sellerId === input.sellerId,
+    );
+    const firstAvailable = seller?.slots.find((slot) => slot.available);
+    if (firstAvailable) {
+      return {
+        ok: true,
+        date,
+        slot: {
+          start: firstAvailable.start,
+          end: firstAvailable.end,
+          label: firstAvailable.label,
+        },
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: 404,
+    error: "Geen beschikbaar moment gevonden in de komende periode.",
   };
 }

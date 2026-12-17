@@ -132,9 +132,25 @@ export function buildBookingMailData(input: {
 export function buildSellerExtraInfo(input: {
   productName?: string | null;
   currentVehicle?: string | null;
+  purchaseType?: "particulier" | "zakelijk" | null;
+  companyName?: string | null;
   remarks?: string | null;
 }) {
-  return [input.productName, input.currentVehicle, input.remarks]
+  const purchaseLabel =
+    input.purchaseType === "zakelijk"
+      ? input.companyName?.trim()
+        ? `Zakelijk (${input.companyName.trim()})`
+        : "Zakelijk"
+      : input.purchaseType === "particulier"
+        ? "Particulier"
+        : "";
+
+  return [
+    input.productName,
+    input.currentVehicle,
+    purchaseLabel,
+    input.remarks,
+  ]
     .map((part) => (typeof part === "string" ? part.trim() : ""))
     .filter(Boolean)
     .join("\n");
@@ -151,6 +167,8 @@ export function buildSellerBookingMailData(input: {
   address: string;
   productName?: string | null;
   currentVehicle?: string | null;
+  purchaseType?: "particulier" | "zakelijk" | null;
+  companyName?: string | null;
   remarks?: string | null;
 }): SellerBookingMailData {
   return {
@@ -165,6 +183,8 @@ export function buildSellerBookingMailData(input: {
     extraInfo: buildSellerExtraInfo({
       productName: input.productName,
       currentVehicle: input.currentVehicle,
+      purchaseType: input.purchaseType,
+      companyName: input.companyName,
       remarks: input.remarks,
     }),
   };

@@ -47,6 +47,8 @@ export const DEFAULT_WEBHOOK_PAYLOAD: WebhookPayload = {
     address: "{{customer.address}}",
     currentVehicle: "{{customer.currentVehicle}}",
     extraInfo: "{{customer.extraInfo}}",
+    purchaseType: "{{customer.purchaseType}}",
+    companyName: "{{customer.companyName}}",
   },
 };
 
@@ -60,6 +62,8 @@ export const DEFAULT_OPMERKINGEN_TEMPLATE = [
   "E-mail: {{customer.email}}",
   "Adres: {{customer.address}}",
   "Huidig voertuig: {{customer.currentVehicle}}",
+  "Aankoopintentie: {{customer.purchaseType}}",
+  "Bedrijf: {{customer.companyName}}",
   "Extra info: {{customer.extraInfo}}",
   "",
   "<strong>Afspraak</strong>",
@@ -133,6 +137,8 @@ export type WebhookContext = {
     address: string;
     currentVehicle: string;
     extraInfo: string;
+    purchaseType: string;
+    companyName: string;
   };
   /**
    * Dynamische stapresultaten: resultstep1, resultstep2, …
