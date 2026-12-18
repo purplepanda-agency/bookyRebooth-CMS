@@ -9,8 +9,9 @@ import type {
   HourlySlot,
 } from "./azureGraph.js";
 import {
-  BOOKING_BUFFER_MINUTES,
-  BOOKING_BUFFER_MS,
+  BUSY_QUERY_LOOKAHEAD_MINUTES,
+  BUSY_QUERY_LOOKBACK_MINUTES,
+  bookingConflictsWithBusy,
 } from "./calendar/bookingBuffer.js";
 import { getGoogleRedirectUri } from "./calendar/resolve.js";
 import type { GoogleCalendarConfig } from "./calendar/types.js";
@@ -253,10 +254,12 @@ function overlaps(
   slotStartMs: number,
   slotEndMs: number,
 ) {
-  const start = Date.parse(busyStart) - BOOKING_BUFFER_MS;
-  const end = Date.parse(busyEnd) + BOOKING_BUFFER_MS;
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
-  return start < slotEndMs && end > slotStartMs;
+  return bookingConflictsWithBusy({
+    slotStartMs,
+    slotEndMs,
+    busyStartMs: Date.parse(busyStart),
+    busyEndMs: Date.parse(busyEnd),
+  });
 }
 
 export async function checkCalendarVisibility(
@@ -329,8 +332,12 @@ export async function checkAvailabilityAt(
 
   const auths = await loadSellerAuths(config.entityId, uniqueEmails);
   const end = addMinutes(date, time, durationMinutes);
-  const queryStart = addMinutes(date, time, -BOOKING_BUFFER_MINUTES);
-  const queryEnd = addMinutes(end.date, end.time, BOOKING_BUFFER_MINUTES);
+  const queryStart = addMinutes(date, time, -BUSY_QUERY_LOOKBACK_MINUTES);
+  const queryEnd = addMinutes(
+    end.date,
+    end.time,
+    BUSY_QUERY_LOOKAHEAD_MINUTES,
+  );
   const timeMin = toRfc3339Utc(
     queryStart.date,
     queryStart.time,
@@ -407,9 +414,13 @@ export async function checkHourlyAvailability(
   const sorted = [...slots].sort((a, b) => a.start.localeCompare(b.start));
   const windowStart = sorted[0]!.start;
   const windowEnd = sorted[sorted.length - 1]!.end;
-  // Include events just outside the slot window that still block via buffer.
-  const queryStart = addMinutes(date, windowStart, -BOOKING_BUFFER_MINUTES);
-  const queryEnd = addMinutes(date, windowEnd, BOOKING_BUFFER_MINUTES);
+  // Include events just outside the slot window that still block via gap rules.
+  const queryStart = addMinutes(date, windowStart, -BUSY_QUERY_LOOKBACK_MINUTES);
+  const queryEnd = addMinutes(
+    date,
+    windowEnd,
+    BUSY_QUERY_LOOKAHEAD_MINUTES,
+  );
   const timeMin = toRfc3339Utc(
     queryStart.date,
     queryStart.time,

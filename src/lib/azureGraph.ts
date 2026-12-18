@@ -1,6 +1,7 @@
 import {
-  BOOKING_BUFFER_MINUTES,
-  BOOKING_BUFFER_MS,
+  BUSY_QUERY_LOOKAHEAD_MINUTES,
+  BUSY_QUERY_LOOKBACK_MINUTES,
+  bookingConflictsWithBusy,
 } from "./calendar/bookingBuffer.js";
 import type { OutlookCalendarConfig } from "./calendar/types.js";
 
@@ -232,13 +233,15 @@ function overlapsSlot(
   slotEndMs: number,
 ): boolean {
   if (!item.start?.dateTime || !item.end?.dateTime) return false;
-  const itemStart =
-    parseGraphDateTime(item.start.dateTime, item.start.timeZone) -
-    BOOKING_BUFFER_MS;
-  const itemEnd =
-    parseGraphDateTime(item.end.dateTime, item.end.timeZone) +
-    BOOKING_BUFFER_MS;
-  return itemStart < slotEndMs && itemEnd > slotStartMs;
+  return bookingConflictsWithBusy({
+    slotStartMs,
+    slotEndMs,
+    busyStartMs: parseGraphDateTime(
+      item.start.dateTime,
+      item.start.timeZone,
+    ),
+    busyEndMs: parseGraphDateTime(item.end.dateTime, item.end.timeZone),
+  });
 }
 
 async function getSchedules(
@@ -396,7 +399,7 @@ export async function checkAvailabilityAt(
   const queryStart = addMinutesWallClock(
     date,
     time,
-    -BOOKING_BUFFER_MINUTES,
+    -BUSY_QUERY_LOOKBACK_MINUTES,
     timeZone,
   );
   const schedules = await getSchedules(
@@ -404,7 +407,9 @@ export async function checkAvailabilityAt(
     uniqueEmails,
     queryStart.date,
     queryStart.time,
-    durationMinutes + BOOKING_BUFFER_MINUTES * 2,
+    durationMinutes +
+      BUSY_QUERY_LOOKBACK_MINUTES +
+      BUSY_QUERY_LOOKAHEAD_MINUTES,
   );
 
   return uniqueEmails.map((email) => {
@@ -566,17 +571,17 @@ export async function checkHourlyAvailability(
   const windowStart = sorted[0].start;
   const windowEnd = sorted[sorted.length - 1].end;
   const timeZone = credentials.timeZone || "Europe/Brussels";
-  // Include events just outside the slot window that still block via buffer.
+  // Include events just outside the slot window that still block via gap rules.
   const queryStart = addMinutesWallClock(
     date,
     windowStart,
-    -BOOKING_BUFFER_MINUTES,
+    -BUSY_QUERY_LOOKBACK_MINUTES,
     timeZone,
   );
   const queryEnd = addMinutesWallClock(
     date,
     windowEnd,
-    BOOKING_BUFFER_MINUTES,
+    BUSY_QUERY_LOOKAHEAD_MINUTES,
     timeZone,
   );
   const startMs = wallClockToUtcMs(
