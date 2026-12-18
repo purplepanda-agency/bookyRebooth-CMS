@@ -88,22 +88,59 @@ const webhookEntrySchema = z.object({
   payload: webhookPayloadSchema.optional().nullable(),
 });
 
-const confirmationConfigSchema = z.object({
-  title: stepTitleSchema,
-  webhooks: z.array(webhookEntrySchema).optional().default([]),
-  // Legacy single-webhook velden (spiegel van webhooks[0]) voor oudere booking-runners
-  webhookUrl: z
-    .string()
-    .max(2000)
-    .optional()
-    .transform((value) => (value ?? "").trim()),
-  webhookName: z
-    .string()
-    .max(120)
-    .optional()
-    .transform((value) => (value ?? "").trim()),
-  webhookPayload: webhookPayloadSchema.optional().nullable(),
-});
+const confirmationConfigSchema = z
+  .object({
+    title: stepTitleSchema,
+    webhooks: z.array(webhookEntrySchema).optional().default([]),
+    // Legacy single-webhook velden (spiegel van webhooks[0]) voor oudere booking-runners
+    webhookUrl: z
+      .string()
+      .max(2000)
+      .optional()
+      .transform((value) => (value ?? "").trim()),
+    webhookName: z
+      .string()
+      .max(120)
+      .optional()
+      .transform((value) => (value ?? "").trim()),
+    webhookPayload: webhookPayloadSchema.optional().nullable(),
+    productLinkEnabled: z.boolean().optional().default(false),
+    productLinkTitle: z
+      .string()
+      .max(200)
+      .optional()
+      .transform((value) => (value ?? "").trim()),
+    noProductDescription: z
+      .string()
+      .max(500)
+      .optional()
+      .transform((value) => (value ?? "").trim()),
+    productSetIds: z.array(z.string().cuid()).optional().default([]),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.productLinkEnabled) return;
+    if (!value.productLinkTitle) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Titel voor product link is verplicht",
+        path: ["productLinkTitle"],
+      });
+    }
+    if (!value.noProductDescription) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "‘Geen product beschrijving’ is verplicht",
+        path: ["noProductDescription"],
+      });
+    }
+    if (value.productSetIds.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Selecteer minstens één product set",
+        path: ["productSetIds"],
+      });
+    }
+  });
 
 const optionalStepId = z.string().cuid().optional();
 

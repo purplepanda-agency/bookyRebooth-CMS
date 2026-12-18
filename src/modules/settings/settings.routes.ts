@@ -27,6 +27,7 @@ const entitySettingsSelect = {
   emailFromLocal: true,
   emailFromName: true,
   logoUrl: true,
+  faviconUrl: true,
   introText: true,
   emailExtraTxt: true,
   primaryColor: true,
@@ -141,6 +142,7 @@ settingsRouter.patch("/content", async (req, res, next) => {
       where: { id: scope.entityId },
       data: {
         logoUrl: body.logoUrl,
+        faviconUrl: body.faviconUrl,
         introText: body.introText?.trim() ? body.introText.trim() : null,
         emailExtraTxt: body.emailExtraTxt?.trim()
           ? body.emailExtraTxt

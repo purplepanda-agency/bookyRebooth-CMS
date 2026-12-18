@@ -64,6 +64,7 @@ model Entity {
   emailFromLocal    String?    @db.VarChar(64)
   emailFromName     String?    @db.VarChar(120)
   logoUrl         String?    @db.Text
+  faviconUrl      String?    @db.Text
   introText       String?    @db.VarChar(500)
   emailExtraTxt   String?    @db.LongText
   primaryColor    String?    @db.VarChar(7)

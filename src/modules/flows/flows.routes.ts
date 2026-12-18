@@ -84,6 +84,23 @@ async function validateSteps(
       }
     }
 
+    if (step.type === "CONFIRMATION" && step.config.productLinkEnabled === true) {
+      const productSetIds = step.config.productSetIds;
+      if (!Array.isArray(productSetIds) || productSetIds.length === 0) {
+        return "Selecteer minstens één product set voor product link";
+      }
+      const uniqueIds = [...new Set(productSetIds.map(String))];
+      const count = await prisma.productSet.count({
+        where: {
+          id: { in: uniqueIds },
+          entities: { some: { id: entityId } },
+        },
+      });
+      if (count !== uniqueIds.length) {
+        return "Een of meer product sets horen niet bij deze entiteit";
+      }
+    }
+
     if (step.type === "LOCATIONS") {
       const locationIds = step.config.locationIds;
       if (!Array.isArray(locationIds)) {

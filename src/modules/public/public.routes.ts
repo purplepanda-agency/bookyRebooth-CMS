@@ -249,6 +249,70 @@ async function resolveStepOptions(
   return [];
 }
 
+async function resolveProductLinkOptions(
+  configRaw: unknown,
+  entityId: string,
+): Promise<{
+  enabled: boolean;
+  title: string;
+  noProductDescription: string;
+  options: PublicOption[];
+}> {
+  const config = asRecord(configRaw);
+  const enabled = config.productLinkEnabled === true;
+  const title =
+    typeof config.productLinkTitle === "string" && config.productLinkTitle.trim()
+      ? config.productLinkTitle.trim()
+      : "Kies een product";
+  const noProductDescription =
+    typeof config.noProductDescription === "string" &&
+    config.noProductDescription.trim()
+      ? config.noProductDescription.trim()
+      : "Nog geen product gekozen";
+
+  if (!enabled) {
+    return { enabled: false, title, noProductDescription, options: [] };
+  }
+
+  const productSetIds = Array.isArray(config.productSetIds)
+    ? [...new Set(config.productSetIds.map(String).filter(Boolean))]
+    : [];
+  if (productSetIds.length === 0) {
+    return { enabled: true, title, noProductDescription, options: [] };
+  }
+
+  const productSets = await prisma.productSet.findMany({
+    where: {
+      id: { in: productSetIds },
+      entities: { some: { id: entityId } },
+    },
+    select: {
+      products: {
+        orderBy: { sortOrder: "asc" },
+        select: { id: true, name: true, photoUrl: true },
+      },
+    },
+  });
+
+  const usedSlugs = new Set<string>();
+  const seenIds = new Set<string>();
+  const options: PublicOption[] = [];
+  for (const set of productSets) {
+    for (const product of set.products) {
+      if (seenIds.has(product.id)) continue;
+      seenIds.add(product.id);
+      options.push({
+        id: product.id,
+        name: product.name,
+        slug: uniqueSlug(product.name, usedSlugs),
+        imageUrl: product.photoUrl,
+      });
+    }
+  }
+
+  return { enabled: true, title, noProductDescription, options };
+}
+
 const HOST_SCOPED_PATH =
   /^\/(?:bootstrap|flows\/[^/]+|availability\/slots|availability\/next|analytics\/events|bookings)$/;
 
@@ -310,6 +374,7 @@ publicRouter.get("/:entitySlug/bootstrap", async (req, res, next) => {
         slug: true,
         domain: true,
         logoUrl: true,
+        faviconUrl: true,
         introText: true,
         primaryColor: true,
         secondaryColor: true,
@@ -363,6 +428,7 @@ publicRouter.get("/:entitySlug/bootstrap", async (req, res, next) => {
         slug: entity.slug,
         domain: entity.domain,
         logoUrl: entity.logoUrl,
+        faviconUrl: entity.faviconUrl,
         introText: entity.introText,
         primaryColor: entity.primaryColor,
         secondaryColor: entity.secondaryColor,
@@ -515,6 +581,17 @@ publicRouter.get("/:entitySlug/flows/:flowSlug", async (req, res, next) => {
     }
 
     const confirmation = flow.steps.find((step) => step.type === "CONFIRMATION");
+    const productLink = confirmation
+      ? await resolveProductLinkOptions(
+          confirmation.config,
+          scope.entity.id,
+        )
+      : {
+          enabled: false,
+          title: "Kies een product",
+          noProductDescription: "Nog geen product gekozen",
+          options: [],
+        };
     steps.push({
       id: confirmation?.id ?? "confirmation",
       type: "CONFIRMATION",
@@ -523,7 +600,12 @@ publicRouter.get("/:entitySlug/flows/:flowSlug", async (req, res, next) => {
         (confirmation ? resolveStepTitle(confirmation.config) : null) ||
         "Persoonlijke gegevens",
       imageFit: "contain" as const,
-      options: [],
+      options: productLink.enabled ? productLink.options : [],
+      productLinkEnabled: productLink.enabled,
+      productLinkTitle: productLink.enabled ? productLink.title : null,
+      noProductDescription: productLink.enabled
+        ? productLink.noProductDescription
+        : null,
       contentBlocks: confirmation
         ? mapContentBlocks(confirmation.contentBlocks)
         : [],

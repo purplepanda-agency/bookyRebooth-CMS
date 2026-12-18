@@ -64,13 +64,25 @@ function normalizeStep(step: FlowStep): FlowStep {
     };
   }
   if (step.type === "CONFIRMATION") {
+    const raw = step.config as unknown as Record<string, unknown>;
+    const productSetIds = Array.isArray(raw.productSetIds)
+      ? raw.productSetIds.map(String).filter(Boolean)
+      : [];
     return {
       ...step,
       config: {
         title: step.config.title?.trim() || "Persoonlijke gegevens",
-        webhooks: normalizeWebhooksFromConfig(
-          step.config as unknown as Record<string, unknown>,
-        ),
+        webhooks: normalizeWebhooksFromConfig(raw),
+        productLinkEnabled: raw.productLinkEnabled === true,
+        productLinkTitle:
+          typeof raw.productLinkTitle === "string"
+            ? raw.productLinkTitle.trim()
+            : "",
+        noProductDescription:
+          typeof raw.noProductDescription === "string"
+            ? raw.noProductDescription.trim()
+            : "",
+        productSetIds,
       },
     };
   }
@@ -86,6 +98,10 @@ function createConfirmationStep(existing?: FlowStep): ConfirmationDraft {
           config: {
             title: "Persoonlijke gegevens",
             webhooks: [],
+            productLinkEnabled: false,
+            productLinkTitle: "",
+            noProductDescription: "",
+            productSetIds: [],
           },
         } satisfies Extract<FlowStep, { type: "CONFIRMATION" }>);
   return {
@@ -198,6 +214,10 @@ function createDraftStep(type: FlowStepType): DraftStep {
         config: {
           title: "Persoonlijke gegevens",
           webhooks: [],
+          productLinkEnabled: false,
+          productLinkTitle: "",
+          noProductDescription: "",
+          productSetIds: [],
         },
       };
   }
@@ -601,6 +621,20 @@ export function FlowBuilderPage() {
 
     if (draftStep.type === "CONFIRMATION") {
       const title = draftStep.config.title.trim() || "Persoonlijke gegevens";
+      if (draftStep.config.productLinkEnabled) {
+        if (!draftStep.config.productLinkTitle.trim()) {
+          setError("Vul een titel in voor product link");
+          return;
+        }
+        if (!draftStep.config.noProductDescription.trim()) {
+          setError("Vul ‘Geen product beschrijving’ in");
+          return;
+        }
+        if (draftStep.config.productSetIds.length === 0) {
+          setError("Selecteer minstens één product set");
+          return;
+        }
+      }
       setConfirmationStep({
         id: draftStep.id ?? confirmationStep.id,
         type: "CONFIRMATION",
@@ -608,6 +642,10 @@ export function FlowBuilderPage() {
         config: {
           title,
           webhooks: confirmationStep.config.webhooks,
+          productLinkEnabled: draftStep.config.productLinkEnabled,
+          productLinkTitle: draftStep.config.productLinkTitle.trim(),
+          noProductDescription: draftStep.config.noProductDescription.trim(),
+          productSetIds: draftStep.config.productSetIds,
         },
       });
       setError(null);
@@ -750,6 +788,12 @@ export function FlowBuilderPage() {
                 webhookName: resolvedWebhooks.webhooks[0]?.name ?? "",
                 webhookPayload:
                   resolvedWebhooks.webhooks[0]?.payload ?? null,
+                productLinkEnabled: confirmationStep.config.productLinkEnabled,
+                productLinkTitle:
+                  confirmationStep.config.productLinkTitle.trim(),
+                noProductDescription:
+                  confirmationStep.config.noProductDescription.trim(),
+                productSetIds: confirmationStep.config.productSetIds,
               },
             },
           ],
@@ -1054,6 +1098,9 @@ export function FlowBuilderPage() {
                     </p>
                     <div className="flow-step-labels">
                       <span className="flow-step-label">Vast laatste blok</span>
+                      {confirmationStep.config.productLinkEnabled ? (
+                        <span className="flow-step-label">Product link</span>
+                      ) : null}
                       {confirmationStep.config.webhooks.length > 0 ? (
                         <span className="flow-step-label">
                           {confirmationStep.config.webhooks.length === 1
@@ -1816,6 +1863,98 @@ export function FlowBuilderPage() {
                           placeholder="Persoonlijke gegevens"
                         />
                       </label>
+                      <label className="switch-row switch-row-compact">
+                        <span className="switch">
+                          <input
+                            type="checkbox"
+                            checked={draftStep.config.productLinkEnabled}
+                            onChange={(e) =>
+                              setDraftStep({
+                                ...draftStep,
+                                config: {
+                                  ...draftStep.config,
+                                  productLinkEnabled: e.target.checked,
+                                },
+                              })
+                            }
+                          />
+                          <span className="switch-slider" />
+                        </span>
+                        <span>Product link</span>
+                      </label>
+                      {draftStep.config.productLinkEnabled ? (
+                        <div className="stack">
+                          <label>
+                            Titel
+                            <input
+                              value={draftStep.config.productLinkTitle}
+                              onChange={(e) =>
+                                setDraftStep({
+                                  ...draftStep,
+                                  config: {
+                                    ...draftStep.config,
+                                    productLinkTitle: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="bijv. Kies een product"
+                              maxLength={200}
+                            />
+                          </label>
+                          <label>
+                            Geen product beschrijving
+                            <textarea
+                              value={draftStep.config.noProductDescription}
+                              onChange={(e) =>
+                                setDraftStep({
+                                  ...draftStep,
+                                  config: {
+                                    ...draftStep.config,
+                                    noProductDescription: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="Tekst wanneer nog geen product gekozen is"
+                              rows={3}
+                              maxLength={500}
+                            />
+                          </label>
+                          <label>
+                            Product set
+                            <Select
+                              isMulti
+                              classNamePrefix="rs"
+                              options={productSets.map((set) => ({
+                                value: set.id,
+                                label: set.name,
+                              }))}
+                              value={productSets
+                                .filter((set) =>
+                                  draftStep.config.productSetIds.includes(
+                                    set.id,
+                                  ),
+                                )
+                                .map((set) => ({
+                                  value: set.id,
+                                  label: set.name,
+                                }))}
+                              onChange={(selected) =>
+                                setDraftStep({
+                                  ...draftStep,
+                                  config: {
+                                    ...draftStep.config,
+                                    productSetIds: selected.map(
+                                      (option) => option.value,
+                                    ),
+                                  },
+                                })
+                              }
+                              placeholder="Selecteer product sets…"
+                              noOptionsMessage={() => "Geen product sets"}
+                            />
+                          </label>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
 

@@ -99,6 +99,7 @@ export function GeneralSettingsPage() {
   const [loadingDomain, setLoadingDomain] = useState(false);
   const [savingDomain, setSavingDomain] = useState(false);
   const [logoUrl, setLogoUrl] = useState("");
+  const [faviconUrl, setFaviconUrl] = useState("");
   const [introText, setIntroText] = useState("");
   const [emailExtraTxt, setEmailExtraTxt] = useState("");
   const [primaryColor, setPrimaryColor] = useState("#121417");
@@ -107,6 +108,7 @@ export function GeneralSettingsPage() {
   const [loadingContent, setLoadingContent] = useState(false);
   const [savingContent, setSavingContent] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingFavicon, setUploadingFavicon] = useState(false);
   const [gtmId, setGtmId] = useState("");
   const [headerScripts, setHeaderScripts] = useState("");
   const [footerScripts, setFooterScripts] = useState("");
@@ -254,6 +256,7 @@ export function GeneralSettingsPage() {
           entity: {
             name: string;
             logoUrl: string | null;
+            faviconUrl: string | null;
             introText: string | null;
             emailExtraTxt: string | null;
             primaryColor: string | null;
@@ -263,6 +266,7 @@ export function GeneralSettingsPage() {
         }>(`/settings/content${query}`);
         if (cancelled) return;
         setLogoUrl(data.entity.logoUrl || "");
+        setFaviconUrl(data.entity.faviconUrl || "");
         setIntroText(data.entity.introText || "");
         setEmailExtraTxt(data.entity.emailExtraTxt || "");
         setPrimaryColor(data.entity.primaryColor || "#121417");
@@ -439,6 +443,20 @@ export function GeneralSettingsPage() {
     }
   }
 
+  async function onFaviconChange(file: File | null) {
+    if (!file) return;
+    setUploadingFavicon(true);
+    setError(null);
+    try {
+      const url = await uploadMedia(file, mediaEntityKey);
+      setFaviconUrl(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Favicon upload mislukt");
+    } finally {
+      setUploadingFavicon(false);
+    }
+  }
+
   async function saveContent(event: FormEvent) {
     event.preventDefault();
     if (!entityId) {
@@ -453,6 +471,7 @@ export function GeneralSettingsPage() {
         entity: {
           name: string;
           logoUrl: string | null;
+          faviconUrl: string | null;
           introText: string | null;
           emailExtraTxt: string | null;
           primaryColor: string | null;
@@ -463,6 +482,7 @@ export function GeneralSettingsPage() {
         method: "PATCH",
         body: JSON.stringify({
           logoUrl: logoUrl || null,
+          faviconUrl: faviconUrl || null,
           introText: introText.trim() || null,
           emailExtraTxt: emailExtraTxt.trim() || null,
           primaryColor: primaryColor || null,
@@ -472,6 +492,7 @@ export function GeneralSettingsPage() {
         }),
       });
       setLogoUrl(data.entity.logoUrl || "");
+      setFaviconUrl(data.entity.faviconUrl || "");
       setIntroText(data.entity.introText || "");
       setEmailExtraTxt(data.entity.emailExtraTxt || "");
       setPrimaryColor(data.entity.primaryColor || "#121417");
@@ -1368,6 +1389,53 @@ export function GeneralSettingsPage() {
                             onClick={() => setLogoUrl("")}
                           >
                             Logo verwijderen
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <label style={{ maxWidth: 420 }}>
+                      Favicon
+                      <span className="muted" style={{ fontWeight: 400 }}>
+                        {" "}
+                        (tabblad-icoon van de bookingtool; leeg = standaard CMS-icoon)
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*,.ico"
+                        onChange={(e) =>
+                          void onFaviconChange(e.target.files?.[0] ?? null)
+                        }
+                      />
+                    </label>
+                    {uploadingFavicon ? (
+                      <p className="muted">Favicon uploaden…</p>
+                    ) : null}
+                    {faviconUrl ? (
+                      <div className="stack">
+                        <img
+                          src={faviconUrl}
+                          alt="Favicon"
+                          style={{
+                            width: 32,
+                            height: 32,
+                            objectFit: "contain",
+                            border: "1px solid var(--line)",
+                            borderRadius: 6,
+                            padding: "0.25rem",
+                            background: "#fff",
+                          }}
+                        />
+                        <div
+                          className="actions"
+                          style={{ justifyContent: "flex-start" }}
+                        >
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            onClick={() => setFaviconUrl("")}
+                          >
+                            Favicon verwijderen
                           </button>
                         </div>
                       </div>

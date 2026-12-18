@@ -190,6 +190,10 @@ export type FlowStep =
           url: string;
           payload: Record<string, unknown>;
         }>;
+        productLinkEnabled: boolean;
+        productLinkTitle: string;
+        noProductDescription: string;
+        productSetIds: string[];
       };
     };
 

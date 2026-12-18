@@ -56,6 +56,7 @@ const FIELD_LABEL: Record<string, string> = {
   emailFromLocal: "From-adres",
   emailFromName: "From name (email)",
   logoUrl: "logo",
+  faviconUrl: "favicon",
   introText: "introtekst",
   emailExtraTxt: "extra e-mailtekst",
   primaryColor: "primaire kleur",
