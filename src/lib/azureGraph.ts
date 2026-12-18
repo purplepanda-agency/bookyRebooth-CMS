@@ -1,3 +1,7 @@
+import {
+  BOOKING_BUFFER_MINUTES,
+  BOOKING_BUFFER_MS,
+} from "./calendar/bookingBuffer.js";
 import type { OutlookCalendarConfig } from "./calendar/types.js";
 
 export type AzureCredentials = Pick<
@@ -228,11 +232,12 @@ function overlapsSlot(
   slotEndMs: number,
 ): boolean {
   if (!item.start?.dateTime || !item.end?.dateTime) return false;
-  const itemStart = parseGraphDateTime(
-    item.start.dateTime,
-    item.start.timeZone,
-  );
-  const itemEnd = parseGraphDateTime(item.end.dateTime, item.end.timeZone);
+  const itemStart =
+    parseGraphDateTime(item.start.dateTime, item.start.timeZone) -
+    BOOKING_BUFFER_MS;
+  const itemEnd =
+    parseGraphDateTime(item.end.dateTime, item.end.timeZone) +
+    BOOKING_BUFFER_MS;
   return itemStart < slotEndMs && itemEnd > slotStartMs;
 }
 
@@ -388,12 +393,18 @@ export async function checkAvailabilityAt(
   const timeZone = credentials.timeZone || "Europe/Brussels";
   const slotStartMs = wallClockToUtcMs(date, time, timeZone);
   const slotEndMs = slotStartMs + durationMinutes * 60_000;
+  const queryStart = addMinutesWallClock(
+    date,
+    time,
+    -BOOKING_BUFFER_MINUTES,
+    timeZone,
+  );
   const schedules = await getSchedules(
     credentials,
     uniqueEmails,
-    date,
-    time,
-    durationMinutes,
+    queryStart.date,
+    queryStart.time,
+    durationMinutes + BOOKING_BUFFER_MINUTES * 2,
   );
 
   return uniqueEmails.map((email) => {
@@ -555,8 +566,25 @@ export async function checkHourlyAvailability(
   const windowStart = sorted[0].start;
   const windowEnd = sorted[sorted.length - 1].end;
   const timeZone = credentials.timeZone || "Europe/Brussels";
-  const startMs = wallClockToUtcMs(date, windowStart, timeZone);
-  const endMs = wallClockToUtcMs(date, windowEnd, timeZone);
+  // Include events just outside the slot window that still block via buffer.
+  const queryStart = addMinutesWallClock(
+    date,
+    windowStart,
+    -BOOKING_BUFFER_MINUTES,
+    timeZone,
+  );
+  const queryEnd = addMinutesWallClock(
+    date,
+    windowEnd,
+    BOOKING_BUFFER_MINUTES,
+    timeZone,
+  );
+  const startMs = wallClockToUtcMs(
+    queryStart.date,
+    queryStart.time,
+    timeZone,
+  );
+  const endMs = wallClockToUtcMs(queryEnd.date, queryEnd.time, timeZone);
   const durationMinutes = Math.max(
     60,
     Math.round((endMs - startMs) / 60_000),
@@ -565,8 +593,8 @@ export async function checkHourlyAvailability(
   const schedules = await getSchedules(
     credentials,
     uniqueEmails,
-    date,
-    windowStart,
+    queryStart.date,
+    queryStart.time,
     durationMinutes,
   );
 

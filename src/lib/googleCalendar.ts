@@ -8,6 +8,10 @@ import type {
   HourlyAvailability,
   HourlySlot,
 } from "./azureGraph.js";
+import {
+  BOOKING_BUFFER_MINUTES,
+  BOOKING_BUFFER_MS,
+} from "./calendar/bookingBuffer.js";
 import { getGoogleRedirectUri } from "./calendar/resolve.js";
 import type { GoogleCalendarConfig } from "./calendar/types.js";
 
@@ -249,8 +253,8 @@ function overlaps(
   slotStartMs: number,
   slotEndMs: number,
 ) {
-  const start = Date.parse(busyStart);
-  const end = Date.parse(busyEnd);
+  const start = Date.parse(busyStart) - BOOKING_BUFFER_MS;
+  const end = Date.parse(busyEnd) + BOOKING_BUFFER_MS;
   if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
   return start < slotEndMs && end > slotStartMs;
 }
@@ -325,8 +329,14 @@ export async function checkAvailabilityAt(
 
   const auths = await loadSellerAuths(config.entityId, uniqueEmails);
   const end = addMinutes(date, time, durationMinutes);
-  const timeMin = toRfc3339Utc(date, time, config.timeZone);
-  const timeMax = toRfc3339Utc(end.date, end.time, config.timeZone);
+  const queryStart = addMinutes(date, time, -BOOKING_BUFFER_MINUTES);
+  const queryEnd = addMinutes(end.date, end.time, BOOKING_BUFFER_MINUTES);
+  const timeMin = toRfc3339Utc(
+    queryStart.date,
+    queryStart.time,
+    config.timeZone,
+  );
+  const timeMax = toRfc3339Utc(queryEnd.date, queryEnd.time, config.timeZone);
   const slotStartMs = wallClockToUtcMs(date, time, config.timeZone);
   const slotEndMs = wallClockToUtcMs(end.date, end.time, config.timeZone);
 
@@ -397,8 +407,15 @@ export async function checkHourlyAvailability(
   const sorted = [...slots].sort((a, b) => a.start.localeCompare(b.start));
   const windowStart = sorted[0]!.start;
   const windowEnd = sorted[sorted.length - 1]!.end;
-  const timeMin = toRfc3339Utc(date, windowStart, config.timeZone);
-  const timeMax = toRfc3339Utc(date, windowEnd, config.timeZone);
+  // Include events just outside the slot window that still block via buffer.
+  const queryStart = addMinutes(date, windowStart, -BOOKING_BUFFER_MINUTES);
+  const queryEnd = addMinutes(date, windowEnd, BOOKING_BUFFER_MINUTES);
+  const timeMin = toRfc3339Utc(
+    queryStart.date,
+    queryStart.time,
+    config.timeZone,
+  );
+  const timeMax = toRfc3339Utc(queryEnd.date, queryEnd.time, config.timeZone);
   const auths = await loadSellerAuths(config.entityId, uniqueEmails);
 
   return Promise.all(
